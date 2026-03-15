@@ -43,7 +43,7 @@ Exemplos: "Identidade", "CPF", "Certificado de conclusão do ensino médio", "Co
 NÃO inclua nomes, números de documento, datas nem qualquer dado pessoal. Apenas o tipo do documento.`;
 
   try {
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash-lite' });
 
     const part = {
       inlineData: {
