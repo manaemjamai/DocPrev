@@ -90,11 +90,33 @@ export function instalarScanner({ botao, importar, mensagem, definirAquisicao = 
   atualizar.addEventListener('click', () => void carregar());
   lista.addEventListener('change', () => void carregarFontes(lista.value));
 
+  async function digitalizarConfigurado(config) {
+    mensagem.textContent = 'Digitalizando documento...';
+    const imagem = await window.docPrev.digitalizar(config.scanner, config.fonte, Boolean(config.duplex));
+    const paginas = Array.isArray(imagem?.paginas) ? imagem.paginas : [imagem];
+    const arquivos = paginas.map((pagina, indice) => {
+      const bytes = pagina?.dados ?? pagina;
+      if (!bytes?.byteLength) throw new Error('O scanner nao retornou uma imagem.');
+      const mime = ['image/jpeg', 'image/png', 'image/bmp'].includes(pagina?.mime) ? pagina.mime : 'image/png';
+      const extensao = mime === 'image/jpeg' ? 'jpg' : mime === 'image/bmp' ? 'bmp' : 'png';
+      return new File([bytes], 'Digitalizacao ' + (indice + 1) + '.' + extensao, { type: mime });
+    });
+    if (!arquivos.length) throw new Error(imagem?.aviso || 'O scanner nao retornou paginas.');
+    definirAquisicao(false);
+    const adicionada = await importar(arquivos);
+    mensagem.textContent = adicionada ? (imagem?.aviso || (arquivos.length + ' pagina(s) digitalizada(s) adicionada(s).')) : 'Nao foi possivel adicionar as paginas.';
+  }
+
   botao.addEventListener('click', async () => {
     if (ocupado) return;
     ocupado = true;
     definirAquisicao(true);
     try {
+      const configDireta = obterConfiguracao();
+      if (configDireta.scanner && configDireta.fonte) {
+        await digitalizarConfigurado(configDireta);
+        return;
+      }
       const escolha = new Promise(resolve => {
         dialogo.addEventListener('close', () => {
           geracao++;

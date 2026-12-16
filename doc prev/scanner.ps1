@@ -24,7 +24,8 @@ function Obter-CodigoWia($erro) {
 }
 function Obter-Dispositivo($manager, $id) {
     foreach ($info in $manager.DeviceInfos) {
-        if ($info.Type -eq 1 -and [string]$info.DeviceID -eq $id) { return $info.Connect() }
+        $deviceId = [string]$info.DeviceID
+        if (($info.Type -eq 1 -or $deviceId -like 'SWD\EsclUsb\*') -and $deviceId -eq $id) { return $info.Connect() }
     }
     throw 'O scanner selecionado não está disponível. Atualize a lista.'
 }
@@ -55,11 +56,13 @@ try {
     if ($Acao -eq 'listar') {
         $scanners = @(
             foreach ($info in $manager.DeviceInfos) {
-                if ($info.Type -eq 1) {
+                $deviceId = [string]$info.DeviceID
+                if ($info.Type -eq 1 -or $deviceId -like 'SWD\EsclUsb\*') {
                     $nome = ''
                     foreach ($property in $info.Properties) { if ($property.PropertyID -eq 7) { $nome = [string]$property.Value; break } }
                     if (-not $nome) { $nome = 'Scanner WIA' }
-                    [PSCustomObject]@{ nome = $nome; id = [string]$info.DeviceID }
+                    $interface = if ($deviceId -like 'SWD\EsclUsb\*') { 'USB/eSCL' } else { 'WSD/WIA' }
+                    [PSCustomObject]@{ nome = ($nome + ' · ' + $interface); id = $deviceId }
                 }
             }
         )
