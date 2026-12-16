@@ -85,7 +85,8 @@ try {
     if ($escolhida.legado -or ($Duplex -eq 'true' -and $Fonte -eq 'alimentador' -and $null -ne $selecao)) {
         $fonteSolicitada = if ($Fonte -eq 'alimentador') { 1 } else { 2 }
         if ($Fonte -eq 'alimentador' -and $Duplex -eq 'true') {
-            try { $selecao.Value = 5 } catch { $selecao.Value = 1; $duplexRecusado = $true }
+            # Alguns drivers WIA exigem FRONT_FIRST junto de FEEDER|DUPLEX.
+            try { $selecao.Value = 13 } catch { $selecao.Value = 1; $duplexRecusado = $true }
         } else { $selecao.Value = $fonteSolicitada }
         $configurada = [int]$selecao.Value -band 3
         if ($configurada -ne $fonteSolicitada) {
@@ -118,6 +119,9 @@ try {
         } catch {
             $codigoWia = Obter-CodigoWia $_.Exception
             if ($Fonte -eq 'alimentador' -and $paginas -gt 0 -and $codigoWia -eq -2145320957) { break }
+            if ($Fonte -eq 'alimentador' -and $Duplex -eq 'true' -and $paginas -eq 0 -and -not $duplexRecusado -and ([string]$_.Exception.Message -match '(?i)parâmetro|parameter|409')) {
+                try { $selecao.Value = 1; $duplexRecusado = $true; continue } catch { }
+            }
             if ($paginas -eq 0) { throw }
             if ($codigoWia -eq -2145320958) {
                 $aviso = 'A digitalização parou após ' + $paginas + ' página(s). Verifique se há papel preso no alimentador.'
