@@ -1,16 +1,55 @@
 {
   "name": "doc-prev",
-  "version": "1.0.0",
-  "description": "Página web para classificar tipo de documento com Gemini",
-  "main": "server.js",
+  "version": "2.3.0",
+  "description": "Organizador de documentos offline da ExtremozPrev",
+  "main": "main.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js"
+    "start": "electron .",
+    "build:win": "electron-builder --win portable --x64"
   },
+  "keywords": [],
+  "author": "",
+  "type": "commonjs",
   "dependencies": {
-    "@google/generative-ai": "^0.21.0",
-    "dotenv": "^16.4.5",
-    "express": "^4.21.0",
-    "multer": "^1.4.5-lts.1"
+    "@tesseract.js-data/por": "1.0.0",
+    "jspdf": "4.2.1",
+    "pdfjs-dist": "6.5.438",
+    "tesseract.js": "7.0.0"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "private": true,
+  "build": {
+    "appId": "br.extremozprev.docprev",
+    "productName": "Doc Prev",
+    "compression": "store",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "classificacao.js",
+      "public/**/*",
+      "sessions.cjs",
+      "scanner.cjs",
+      "scanner.ps1",
+      "exportacao.cjs",
+      "impressoras.cjs"
+    ],
+    "asarUnpack": [
+      "node_modules/tesseract.js/**",
+      "node_modules/tesseract.js-core/**",
+      "node_modules/@tesseract.js-data/por/**",
+      "scanner.ps1"
+    ],
+    "win": {
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "DocPrev.exe"
+    }
   }
 }
