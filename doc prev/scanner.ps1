@@ -116,6 +116,16 @@ try {
             $nomeArquivo = (('pagina-{0:D6}' -f ($paginas + 1)) + '.' + $extensao)
             $arquivo = Join-Path $Caminho $nomeArquivo
             $imagem.SaveFile($arquivo)
+            if ($extensao -eq 'bmp') {
+                Add-Type -AssemblyName System.Drawing
+                $bmp = [System.Drawing.Bitmap]::new($arquivo)
+                $jpegArquivo = [System.IO.Path]::ChangeExtension($arquivo, '.jpg')
+                $bmp.Save($jpegArquivo, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+                $bmp.Dispose()
+                Remove-Item -LiteralPath $arquivo -Force
+                $extensao = 'jpg'
+                $mime = 'image/jpeg'
+            }
             $paginas++
             $tentativasFalha = 0
         } catch {
