@@ -42,8 +42,15 @@ async function digitalizar(id, fonte, duplex = false) {
     pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'docprev-scanner-'));
     let dados;
     let erroDigitalizacao;
+    let idAquisição = id;
+    if (duplex && /^SWD\\EsclUsb\\/i.test(id)) {
+      const scanners = await listarScanners();
+      const alternativo = scanners.find(scanner => /WSD\/WIA/i.test(scanner.nome) && /HP/i.test(scanner.nome));
+      if (!alternativo) throw new Error('Não foi encontrada uma interface WIA com duplex para este scanner.');
+      idAquisição = alternativo.id;
+    }
     try {
-      dados = JSON.parse(await executarScanner('digitalizar', id, pasta, fonte, duplex ? 'true' : 'false'));
+      dados = JSON.parse(await executarScanner('digitalizar', idAquisição, pasta, fonte, duplex ? 'true' : 'false'));
     } catch (error) {
       erroDigitalizacao = error;
     }
