@@ -47,7 +47,7 @@ async function digitalizar(id, fonte, duplex = false) {
     } catch (error) {
       erroDigitalizacao = error;
     }
-    const nomes = (await fs.readdir(pasta)).filter(nome => /^pagina-\d{6}\.(png|jpe?g|bmp)$/i.test(nome)).sort();
+    const nomes = (await fs.readdir(pasta)).filter(nome => /^pagina-\d{6}\.[a-z0-9]+$/i.test(nome)).sort();
     if (!nomes.length && erroDigitalizacao) throw erroDigitalizacao;
     const paginas = [];
     for (const nome of nomes) {

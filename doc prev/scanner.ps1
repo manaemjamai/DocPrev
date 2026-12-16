@@ -134,6 +134,11 @@ try {
     if ($duplexRecusado) { $aviso = 'O scanner não aceitou frente e verso; as páginas foram digitalizadas pelo alimentador simples.' }
     ConvertTo-Json -InputObject @{quantidade=$paginas;aviso=$aviso;mime=$mime} -Compress
 } catch {
+    if ($null -ne $paginas -and $paginas -gt 0) {
+        if (-not $aviso) { $aviso = 'A digitalização foi interrompida após ' + $paginas + ' página(s), mas as páginas capturadas foram preservadas.' }
+        ConvertTo-Json -InputObject @{quantidade=$paginas;aviso=$aviso;mime=$mime} -Compress
+        exit 0
+    }
     $codigoWia = Obter-CodigoWia $_.Exception
     if ($codigoWia -eq -2145320957) {
         [Console]::Error.WriteLine('O scanner informou que o alimentador está sem papel. Coloque as folhas no alimentador ou selecione Vidro do scanner se o documento estiver no vidro.')
