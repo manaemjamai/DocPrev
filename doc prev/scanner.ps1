@@ -81,12 +81,11 @@ try {
     $escolhida = $fontes | Where-Object { $_.id -eq $Fonte } | Select-Object -First 1
     if ($null -eq $escolhida) { throw 'A fonte selecionada não está disponível neste scanner.' }
     $selecao = Obter-Propriedade $dispositivo.Properties 3088
-    $duplexRecusado = $false
     if ($escolhida.legado -or ($Duplex -eq 'true' -and $Fonte -eq 'alimentador' -and $null -ne $selecao)) {
         $fonteSolicitada = if ($Fonte -eq 'alimentador') { 1 } else { 2 }
         if ($Fonte -eq 'alimentador' -and $Duplex -eq 'true') {
-            # Alguns drivers WIA exigem FRONT_FIRST junto de FEEDER|DUPLEX.
-            try { $selecao.Value = 13 } catch { $selecao.Value = 1; $duplexRecusado = $true }
+            # Este driver HP/eSCL aceita FEEDER | DUPLEX (5); FRONT_FIRST (13) é rejeitado.
+            try { $selecao.Value = 5 } catch { throw 'O driver WIA não confirmou o modo frente e verso.' }
         } else { $selecao.Value = $fonteSolicitada }
         $configurada = [int]$selecao.Value -band 3
         if ($configurada -ne $fonteSolicitada) {
@@ -140,13 +139,13 @@ try {
                         $item = $null
                         foreach ($candidato in $dispositivo.Items) { if ([string]$candidato.ItemID -eq $escolhida.item) { $item = $candidato; break } }
                     } else { $item = $dispositivo.Items.Item(1) }
-                    if ($null -ne $selecao -and $Duplex -eq 'true') { try { $selecao = Obter-Propriedade $dispositivo.Properties 3088; $selecao.Value = 13 } catch { } }
+                    if ($null -ne $selecao -and $Duplex -eq 'true') { $selecao = Obter-Propriedade $dispositivo.Properties 3088; $selecao.Value = 5 }
                     continue
                 } catch { }
             }
             if ($Fonte -eq 'alimentador' -and $paginas -gt 0 -and $codigoWia -eq -2145320957) { break }
-            if ($Fonte -eq 'alimentador' -and $Duplex -eq 'true' -and $paginas -eq 0 -and -not $duplexRecusado -and ([string]$_.Exception.Message -match '(?i)parâmetro|parameter|409')) {
-                try { $selecao.Value = 1; $duplexRecusado = $true; continue } catch { }
+            if ($Fonte -eq 'alimentador' -and $Duplex -eq 'true' -and $paginas -eq 0 -and ([string]$_.Exception.Message -match '(?i)parâmetro|parameter|409')) {
+                throw 'O scanner iniciou o alimentador, mas o driver não manteve o modo frente e verso.'
             }
             if ($paginas -eq 0) { throw }
             if ($codigoWia -eq -2145320958) {
@@ -157,7 +156,6 @@ try {
             break
         }
     } while ($Fonte -eq 'alimentador')
-    if ($duplexRecusado) { $aviso = 'O scanner não aceitou frente e verso; as páginas foram digitalizadas pelo alimentador simples.' }
     ConvertTo-Json -InputObject @{quantidade=$paginas;aviso=$aviso;mime=$mime} -Compress
 } catch {
     if ($null -ne $paginas -and $paginas -gt 0) {
