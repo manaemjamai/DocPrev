@@ -54,7 +54,9 @@ async function digitalizar(id, fonte, duplex = false) {
       try {
         const extensao = path.extname(nome).toLowerCase();
         const mime = extensao === '.jpg' || extensao === '.jpeg' ? 'image/jpeg' : extensao === '.bmp' ? 'image/bmp' : 'image/png';
-        paginas.push({ dados: new Uint8Array(await fs.readFile(path.join(pasta, nome))), mime });
+        const bytes = new Uint8Array(await fs.readFile(path.join(pasta, nome)));
+        if (bytes.byteLength === 0) continue;
+        paginas.push({ dados: bytes, mime });
       } catch (error) {
         preservar = true;
         throw new Error('Não foi possível recuperar todas as páginas digitalizadas. Os arquivos permanecem em ' + pasta + '. ' + error.message);

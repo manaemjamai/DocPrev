@@ -96,15 +96,16 @@ export function instalarScanner({ botao, importar, mensagem, definirAquisicao = 
     const paginas = Array.isArray(imagem?.paginas) ? imagem.paginas : [imagem];
     const arquivos = paginas.map((pagina, indice) => {
       const bytes = pagina?.dados ?? pagina;
-      if (!bytes?.byteLength) throw new Error('O scanner nao retornou uma imagem.');
+      if (!bytes?.byteLength) return null;
       const mime = ['image/jpeg', 'image/png', 'image/bmp'].includes(pagina?.mime) ? pagina.mime : 'image/png';
       const extensao = mime === 'image/jpeg' ? 'jpg' : mime === 'image/bmp' ? 'bmp' : 'png';
       return new File([bytes], 'Digitalizacao ' + (indice + 1) + '.' + extensao, { type: mime });
     });
-    if (!arquivos.length) throw new Error(imagem?.aviso || 'O scanner nao retornou paginas.');
+    const arquivosValidos = arquivos.filter(Boolean);
+    if (!arquivosValidos.length) throw new Error(imagem?.aviso || 'O scanner nao retornou paginas.');
     definirAquisicao(false);
-    const adicionada = await importar(arquivos);
-    mensagem.textContent = adicionada ? (imagem?.aviso || (arquivos.length + ' pagina(s) digitalizada(s) adicionada(s).')) : 'Nao foi possivel adicionar as paginas.';
+    const adicionada = await importar(arquivosValidos);
+    mensagem.textContent = adicionada ? (imagem?.aviso || (arquivosValidos.length + ' pagina(s) digitalizada(s) adicionada(s).')) : 'Nao foi possivel adicionar as paginas.';
   }
 
   botao.addEventListener('click', async () => {
@@ -151,17 +152,18 @@ export function instalarScanner({ botao, importar, mensagem, definirAquisicao = 
       const paginas = Array.isArray(imagem?.paginas) ? imagem.paginas : [imagem];
       const arquivos = paginas.map((pagina, indice) => {
         const bytes = pagina?.dados ?? pagina;
-        if (!bytes?.byteLength) throw new Error('O scanner retornou uma imagem vazia.');
+        if (!bytes?.byteLength) return null;
         const mime = pagina?.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
         const extensao = mime === 'image/jpeg' ? 'jpg' : 'png';
         return new File([bytes], 'Digitalização ' + (indice + 1) + '.' + extensao, { type: mime });
       });
-      if (!arquivos.length) throw new Error(imagem?.aviso || 'O scanner não retornou nenhuma página.');
+      const arquivosValidos = arquivos.filter(Boolean);
+      if (!arquivosValidos.length) throw new Error(imagem?.aviso || 'O scanner não retornou nenhuma página.');
       mensagem.textContent = 'Analisando páginas digitalizadas…';
       definirAquisicao(false);
-      const adicionada = await importar(arquivos);
+      const adicionada = await importar(arquivosValidos);
       mensagem.textContent = adicionada
-        ? (imagem?.aviso || (arquivos.length + ' página(s) digitalizada(s) adicionada(s).'))
+        ? (imagem?.aviso || (arquivosValidos.length + ' página(s) digitalizada(s) adicionada(s).'))
         : 'Não foi possível adicionar as páginas digitalizadas.';
     } catch (erro) {
       mensagem.textContent = (erro.message || 'Não foi possível digitalizar.')
