@@ -66,8 +66,14 @@ function Encontrar-EndpointEscl($nomeDispositivo) {
     return $null
 }
 function Digitalizar-Escl($base, $Fonte, $Duplex, $Caminho) {
-    $origem = if ($Fonte -eq 'vidro') { 'Platen' } else { 'Adf' }
+    # O M479fdw segue o eSCL/Mopria: para o alimentador a origem padrao e
+    # pwg:InputSource=Feeder. O valor proprietario scan:InputSource=Adf faz o
+    # equipamento aceitar a frente, mas ignora o duplex em alguns firmwares.
+    $origem = if ($Fonte -eq 'vidro') { 'Platen' } else { 'Feeder' }
     $duplexo = if ($Duplex -eq 'true' -and $Fonte -eq 'alimentador') { 'true' } else { 'false' }
+    # O M479fdw anuncia PDF para o ADF duplex e pode ignorar a segunda face
+    # quando o trabalho e solicitado como JPEG.
+    $formato = if ($duplexo -eq 'true') { 'application/pdf' } else { 'image/jpeg' }
     $xml = @"
 <?xml version="1.0" encoding="UTF-8"?>
 <scan:ScanSettings xmlns:scan="http://schemas.hp.com/imaging/escl/2011/05/03" xmlns:pwg="http://www.pwg.org/schemas/2010/12/sm">
@@ -82,14 +88,13 @@ function Digitalizar-Escl($base, $Fonte, $Duplex, $Caminho) {
       <pwg:ContentRegionUnits>escl:ThreeHundredthsOfInches</pwg:ContentRegionUnits>
     </pwg:ScanRegion>
   </pwg:ScanRegions>
-  <pwg:DocumentFormat>image/jpeg</pwg:DocumentFormat>
-  <scan:DocumentFormatExt>image/jpeg</scan:DocumentFormatExt>
-  <scan:InputSource>$origem</scan:InputSource>
+  <pwg:DocumentFormat>$formato</pwg:DocumentFormat>
+  <scan:DocumentFormatExt>$formato</scan:DocumentFormatExt>
+  <pwg:InputSource>$origem</pwg:InputSource>
   <scan:ColorMode>RGB24</scan:ColorMode>
   <scan:XResolution>300</scan:XResolution>
   <scan:YResolution>300</scan:YResolution>
   <scan:Duplex>$duplexo</scan:Duplex>
-  $(if ($Fonte -eq 'alimentador' -and $Duplex -eq 'true') { '<scan:AdfOptions><scan:AdfOption>Duplex</scan:AdfOption></scan:AdfOptions><scan:DuplexMode>TwoSided</scan:DuplexMode>' })
 </scan:ScanSettings>
 "@
     Add-Type -AssemblyName System.Net.Http
@@ -144,13 +149,17 @@ function Digitalizar-Escl($base, $Fonte, $Duplex, $Caminho) {
                 if ($estadoAtual -match 'Completed') { break }
                 continue
             }
-            $imagem = $cliente.GetByteArrayAsync(($trabalho.TrimEnd('/') + '/NextDocument')).Result
+            $respostaDocumento = $cliente.GetAsync(($trabalho.TrimEnd('/') + '/NextDocument')).Result
+            if (-not $respostaDocumento.IsSuccessStatusCode) { throw ('O scanner não retornou o documento (' + [int]$respostaDocumento.StatusCode + ').') }
+            $tipoDocumento = [string]$respostaDocumento.Content.Headers.ContentType.MediaType
+            $imagem = $respostaDocumento.Content.ReadAsByteArrayAsync().Result
             if ($null -eq $imagem -or $imagem.Length -eq 0) { throw 'O scanner não retornou nenhuma imagem.' }
             $paginas++
-            [IO.File]::WriteAllBytes((Join-Path $Caminho (('pagina-{0:D6}.jpg' -f $paginas))), $imagem)
+            $extensaoDocumento = if ($tipoDocumento -match '(?i)pdf' -or ([Text.Encoding]::ASCII.GetString($imagem, 0, [Math]::Min(4, $imagem.Length)) -eq '%PDF')) { 'pdf' } else { 'jpg' }
+            [IO.File]::WriteAllBytes((Join-Path $Caminho (('pagina-{0:D6}.' + $extensaoDocumento) -f $paginas)), $imagem)
             if ($Fonte -eq 'vidro') { break }
         }
-        [PSCustomObject]@{ quantidade = $paginas; aviso = $aviso; mime = 'image/jpeg' } | ConvertTo-Json -Compress
+        [PSCustomObject]@{ quantidade = $paginas; aviso = $aviso; mime = $(if ($duplexo -eq 'true') { 'application/pdf' } else { 'image/jpeg' }) } | ConvertTo-Json -Compress
     } finally {
         try { $null = $cliente.DeleteAsync($trabalho).Wait(3000) } catch { }
         $cliente.Dispose()

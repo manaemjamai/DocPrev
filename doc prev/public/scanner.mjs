@@ -97,8 +97,8 @@ export function instalarScanner({ botao, importar, mensagem, definirAquisicao = 
     const arquivos = paginas.map((pagina, indice) => {
       const bytes = pagina?.dados ?? pagina;
       if (!bytes?.byteLength) return null;
-      const mime = ['image/jpeg', 'image/png', 'image/bmp'].includes(pagina?.mime) ? pagina.mime : 'image/png';
-      const extensao = mime === 'image/jpeg' ? 'jpg' : mime === 'image/bmp' ? 'bmp' : 'png';
+      const mime = ['application/pdf', 'image/jpeg', 'image/png', 'image/bmp'].includes(pagina?.mime) ? pagina.mime : 'image/png';
+      const extensao = mime === 'application/pdf' ? 'pdf' : mime === 'image/jpeg' ? 'jpg' : mime === 'image/bmp' ? 'bmp' : 'png';
       return new File([bytes], 'Digitalizacao ' + (indice + 1) + '.' + extensao, { type: mime });
     });
     const arquivosValidos = arquivos.filter(Boolean);
@@ -153,8 +153,8 @@ export function instalarScanner({ botao, importar, mensagem, definirAquisicao = 
       const arquivos = paginas.map((pagina, indice) => {
         const bytes = pagina?.dados ?? pagina;
         if (!bytes?.byteLength) return null;
-        const mime = pagina?.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-        const extensao = mime === 'image/jpeg' ? 'jpg' : 'png';
+        const mime = pagina?.mime === 'application/pdf' ? 'application/pdf' : pagina?.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+        const extensao = mime === 'application/pdf' ? 'pdf' : mime === 'image/jpeg' ? 'jpg' : 'png';
         return new File([bytes], 'Digitalização ' + (indice + 1) + '.' + extensao, { type: mime });
       });
       const arquivosValidos = arquivos.filter(Boolean);

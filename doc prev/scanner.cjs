@@ -53,7 +53,7 @@ async function digitalizar(id, fonte, duplex = false) {
     for (const nome of nomes) {
       try {
         const extensao = path.extname(nome).toLowerCase();
-        const mime = extensao === '.jpg' || extensao === '.jpeg' ? 'image/jpeg' : extensao === '.bmp' ? 'image/bmp' : 'image/png';
+        const mime = extensao === '.pdf' ? 'application/pdf' : extensao === '.jpg' || extensao === '.jpeg' ? 'image/jpeg' : extensao === '.bmp' ? 'image/bmp' : 'image/png';
         const bytes = new Uint8Array(await fs.readFile(path.join(pasta, nome)));
         if (bytes.byteLength === 0) continue;
         paginas.push({ dados: bytes, mime });
