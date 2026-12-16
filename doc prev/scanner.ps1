@@ -108,6 +108,7 @@ try {
     else { throw 'O scanner não oferece um formato de imagem compatível.' }
     $paginas = 0
     $aviso = ''
+    $tentativasFalha = 0
     do {
         try {
             $imagem = $item.Transfer($formato)
@@ -116,8 +117,23 @@ try {
             $arquivo = Join-Path $Caminho $nomeArquivo
             $imagem.SaveFile($arquivo)
             $paginas++
+            $tentativasFalha = 0
         } catch {
             $codigoWia = Obter-CodigoWia $_.Exception
+            $mensagemFalha = [string]$_.Exception.Message
+            if ($Fonte -eq 'alimentador' -and $tentativasFalha -lt 3 -and ($mensagemFalha -match '(?i)procedimento remoto|remote procedure|não retornou uma imagem|no image|RPC|parâmetro|parameter')) {
+                $tentativasFalha++
+                Start-Sleep -Milliseconds (400 * $tentativasFalha)
+                try {
+                    $dispositivo = Obter-Dispositivo $manager $Id
+                    if ($escolhida.item) {
+                        $item = $null
+                        foreach ($candidato in $dispositivo.Items) { if ([string]$candidato.ItemID -eq $escolhida.item) { $item = $candidato; break } }
+                    } else { $item = $dispositivo.Items.Item(1) }
+                    if ($null -ne $selecao -and $Duplex -eq 'true') { try { $selecao = Obter-Propriedade $dispositivo.Properties 3088; $selecao.Value = 13 } catch { } }
+                    continue
+                } catch { }
+            }
             if ($Fonte -eq 'alimentador' -and $paginas -gt 0 -and $codigoWia -eq -2145320957) { break }
             if ($Fonte -eq 'alimentador' -and $Duplex -eq 'true' -and $paginas -eq 0 -and -not $duplexRecusado -and ([string]$_.Exception.Message -match '(?i)parâmetro|parameter|409')) {
                 try { $selecao.Value = 1; $duplexRecusado = $true; continue } catch { }
