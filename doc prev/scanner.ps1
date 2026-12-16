@@ -98,9 +98,9 @@ try {
     $formatoBmp='{B96B3CAB-0728-11D3-9D7B-0000F81EF32E}'
     $formatoJpeg='{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}'
     $formatos=@($item.Formats | ForEach-Object { ([string]$_).ToUpperInvariant() })
-    if ($formatos -contains $formatoPng) { $formato=$formatoPng }
-    elseif ($formatos -contains $formatoBmp) { $formato=$formatoBmp }
-    elseif ($formatos -contains $formatoJpeg) { $formato=$formatoJpeg }
+    if ($formatos -contains $formatoPng) { $formato=$formatoPng; $extensao='png'; $mime='image/png' }
+    elseif ($formatos -contains $formatoJpeg) { $formato=$formatoJpeg; $extensao='jpg'; $mime='image/jpeg' }
+    elseif ($formatos -contains $formatoBmp) { $formato=$formatoBmp; $extensao='bmp'; $mime='image/bmp' }
     else { throw 'O scanner não oferece um formato de imagem compatível.' }
     $paginas = 0
     $aviso = ''
@@ -108,13 +108,8 @@ try {
         try {
             $imagem = $item.Transfer($formato)
             if ($null -eq $imagem) { throw 'O scanner não retornou uma imagem.' }
-            if ($formato -ne $formatoPng) {
-                $conversor = New-Object -ComObject WIA.ImageProcess
-                $conversor.Filters.Add($conversor.FilterInfos.Item('Convert').FilterID)
-                $conversor.Filters.Item(1).Properties.Item('FormatID').Value = $formatoPng
-                $imagem = $conversor.Apply($imagem)
-            }
-            $arquivo = Join-Path $Caminho ('pagina-{0:D6}.png' -f ($paginas + 1))
+            $nomeArquivo = (('pagina-{0:D6}' -f ($paginas + 1)) + '.' + $extensao)
+            $arquivo = Join-Path $Caminho $nomeArquivo
             $imagem.SaveFile($arquivo)
             $paginas++
         } catch {
@@ -129,7 +124,7 @@ try {
             break
         }
     } while ($Fonte -eq 'alimentador')
-    ConvertTo-Json -InputObject @{quantidade=$paginas;aviso=$aviso} -Compress
+    ConvertTo-Json -InputObject @{quantidade=$paginas;aviso=$aviso;mime=$mime} -Compress
 } catch {
     $codigoWia = Obter-CodigoWia $_.Exception
     if ($codigoWia -eq -2145320957) {

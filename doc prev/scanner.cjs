@@ -47,12 +47,14 @@ async function digitalizar(id, fonte, duplex = false) {
     } catch (error) {
       erroDigitalizacao = error;
     }
-    const nomes = (await fs.readdir(pasta)).filter(nome => /^pagina-\d{6}\.png$/.test(nome)).sort();
+    const nomes = (await fs.readdir(pasta)).filter(nome => /^pagina-\d{6}\.(png|jpe?g|bmp)$/i.test(nome)).sort();
     if (!nomes.length && erroDigitalizacao) throw erroDigitalizacao;
     const paginas = [];
     for (const nome of nomes) {
       try {
-        paginas.push(new Uint8Array(await fs.readFile(path.join(pasta, nome))));
+        const extensao = path.extname(nome).toLowerCase();
+        const mime = extensao === '.jpg' || extensao === '.jpeg' ? 'image/jpeg' : extensao === '.bmp' ? 'image/bmp' : 'image/png';
+        paginas.push({ dados: new Uint8Array(await fs.readFile(path.join(pasta, nome))), mime });
       } catch (error) {
         preservar = true;
         throw new Error('Não foi possível recuperar todas as páginas digitalizadas. Os arquivos permanecem em ' + pasta + '. ' + error.message);
