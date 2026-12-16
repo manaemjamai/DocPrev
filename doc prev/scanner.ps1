@@ -29,6 +29,133 @@ function Obter-Dispositivo($manager, $id) {
     }
     throw 'O scanner selecionado não está disponível. Atualize a lista.'
 }
+function Encontrar-EndpointEscl($nomeDispositivo) {
+    # Impressoras HP expõem o mesmo scanner por WIA e por eSCL/AirScan.
+    # O eSCL é o caminho que preserva ADF duplex; descobrimos o endereço
+    # anunciado pelo Windows e confirmamos o modelo antes de usá-lo.
+    $enderecos = @()
+    try {
+        $raiz = 'HKLM:\SYSTEM\CurrentControlSet\Enum\SWD\PRINTENUM'
+        foreach ($chave in Get-ChildItem -LiteralPath $raiz -ErrorAction SilentlyContinue) {
+            try {
+                $props = Get-ItemProperty -LiteralPath $chave.PSPath -ErrorAction Stop
+                $local = [string]$props.LocationInformation
+                if ($local -match '^https?://') {
+                    $base = $local.TrimEnd('/') -replace '/WebServices/Device$',''
+                    if ($enderecos -notcontains $base) { $enderecos += $base }
+                    if ($base -match ':3911$') {
+                        $semWsd = $base -replace ':3911$',''
+                        if ($enderecos -notcontains $semWsd) { $enderecos += $semWsd }
+                    }
+                }
+            } catch { }
+        }
+    } catch { return $null }
+    foreach ($base in $enderecos) {
+        try {
+            $resposta = Invoke-WebRequest -Uri ($base + '/eSCL/ScannerCapabilities') -UseBasicParsing -TimeoutSec 2
+            $conteudo = [string]$resposta.Content
+            if ($conteudo -match '(?i)<(?:[^:>]+:)?ScannerCapabilities') {
+                $modelo = [regex]::Match($conteudo, '(?i)<(?:[^:>]+:)?MakeAndModel>([^<]+)').Groups[1].Value
+                if (-not $modelo -or $modelo -match [regex]::Escape($nomeDispositivo) -or $nomeDispositivo -match [regex]::Escape($modelo)) {
+                    return $base
+                }
+            }
+        } catch { }
+    }
+    return $null
+}
+function Digitalizar-Escl($base, $Fonte, $Duplex, $Caminho) {
+    $origem = if ($Fonte -eq 'vidro') { 'Platen' } else { 'Adf' }
+    $duplexo = if ($Duplex -eq 'true' -and $Fonte -eq 'alimentador') { 'true' } else { 'false' }
+    $xml = @"
+<?xml version="1.0" encoding="UTF-8"?>
+<scan:ScanSettings xmlns:scan="http://schemas.hp.com/imaging/escl/2011/05/03" xmlns:pwg="http://www.pwg.org/schemas/2010/12/sm">
+  <pwg:Version>2.63</pwg:Version>
+  <scan:Intent>Document</scan:Intent>
+  <pwg:ScanRegions>
+    <pwg:ScanRegion>
+      <pwg:Width>2480</pwg:Width>
+      <pwg:Height>3508</pwg:Height>
+      <pwg:XOffset>0</pwg:XOffset>
+      <pwg:YOffset>0</pwg:YOffset>
+      <pwg:ContentRegionUnits>escl:ThreeHundredthsOfInches</pwg:ContentRegionUnits>
+    </pwg:ScanRegion>
+  </pwg:ScanRegions>
+  <pwg:DocumentFormat>image/jpeg</pwg:DocumentFormat>
+  <scan:DocumentFormatExt>image/jpeg</scan:DocumentFormatExt>
+  <scan:InputSource>$origem</scan:InputSource>
+  <scan:ColorMode>RGB24</scan:ColorMode>
+  <scan:XResolution>300</scan:XResolution>
+  <scan:YResolution>300</scan:YResolution>
+  <scan:Duplex>$duplexo</scan:Duplex>
+  $(if ($Fonte -eq 'alimentador' -and $Duplex -eq 'true') { '<scan:AdfOptions><scan:AdfOption>Duplex</scan:AdfOption></scan:AdfOptions><scan:DuplexMode>TwoSided</scan:DuplexMode>' })
+</scan:ScanSettings>
+"@
+    Add-Type -AssemblyName System.Net.Http
+    $cliente = [System.Net.Http.HttpClient]::new()
+    $cliente.Timeout = [TimeSpan]::FromSeconds(90)
+    try {
+        if ($Fonte -eq 'alimentador') {
+            try {
+                $estadoInicial = $cliente.GetStringAsync(($base + '/eSCL/ScannerStatus')).Result
+                if ($estadoInicial -match '(?i)<(?:[^:>]+:)?AdfState>[^<]*(Empty|NoPaper)') {
+                    throw 'O scanner informou que o alimentador está sem papel. Coloque as folhas no alimentador e tente novamente.'
+                }
+            } catch {
+                if ($_.Exception.Message -match '(?i)alimentador está sem papel') { throw }
+            }
+        }
+        $conteudo = [System.Net.Http.StringContent]::new($xml, [Text.Encoding]::UTF8, 'text/xml')
+        $resposta = $cliente.PostAsync(($base + '/eSCL/ScanJobs'), $conteudo).Result
+        if (-not $resposta.IsSuccessStatusCode) { throw ('O scanner recusou o trabalho eSCL (' + [int]$resposta.StatusCode + ').') }
+        $localizacao = $resposta.Headers.Location
+        if ($null -eq $localizacao) { throw 'O scanner não informou o trabalho de digitalização.' }
+        $trabalho = $localizacao.ToString()
+        if ($trabalho -notmatch '^https?://') { $trabalho = $base.TrimEnd('/') + '/' + $trabalho.TrimStart('/') }
+        $paginas = 0
+        $aviso = ''
+        while ($true) {
+            $estado = $null
+            for ($espera = 0; $espera -lt 180; $espera++) {
+                Start-Sleep -Milliseconds 500
+                try { $estado = $cliente.GetStringAsync(($base + '/eSCL/ScannerStatus')).Result } catch { continue }
+                $bloco = [regex]::Match($estado, '(?s)<(?:[^:>]+:)?JobInfo>.*?' + [regex]::Escape(($trabalho -split '/')[-1]) + '.*?</(?:[^:>]+:)?JobInfo>').Value
+                if (-not $bloco) { $bloco = $estado }
+                $transferir = 0
+                [int]::TryParse([regex]::Match($bloco, '(?i)<(?:[^:>]+:)?ImagesToTransfer>(\d+)</').Groups[1].Value, [ref]$transferir) | Out-Null
+                $estadoTrabalho = [regex]::Match($bloco, '(?i)<(?:[^:>]+:)?JobState>([^<]+)').Groups[1].Value
+                $adf = [regex]::Match($estado, '(?i)<(?:[^:>]+:)?AdfState>([^<]+)').Groups[1].Value
+                if ($transferir -gt 0) { break }
+                if ($estadoTrabalho -match 'Completed|Canceled|Aborted') { break }
+                if ($Fonte -eq 'alimentador' -and $adf -match 'Empty|NoPaper') { break }
+            }
+            if ($Fonte -eq 'alimentador' -and $estado -match '(?i)<(?:[^:>]+:)?AdfState>[^<]*(Empty|NoPaper)') {
+                if ($paginas -eq 0) { throw 'O scanner informou que o alimentador está sem papel. Coloque as folhas no alimentador e tente novamente.' }
+                break
+            }
+            $blocoAtual = [regex]::Match($estado, '(?s)<(?:[^:>]+:)?JobInfo>.*?' + [regex]::Escape(($trabalho -split '/')[-1]) + '.*?</(?:[^:>]+:)?JobInfo>').Value
+            if (-not $blocoAtual) { $blocoAtual = $estado }
+            $transferirAtual = 0
+            [int]::TryParse([regex]::Match($blocoAtual, '(?i)<(?:[^:>]+:)?ImagesToTransfer>(\d+)</').Groups[1].Value, [ref]$transferirAtual) | Out-Null
+            $estadoAtual = [regex]::Match($blocoAtual, '(?i)<(?:[^:>]+:)?JobState>([^<]+)').Groups[1].Value
+            if ($transferirAtual -le 0) {
+                if ($estadoAtual -match 'Canceled|Aborted') { throw 'O scanner cancelou o trabalho de digitalização.' }
+                if ($estadoAtual -match 'Completed') { break }
+                continue
+            }
+            $imagem = $cliente.GetByteArrayAsync(($trabalho.TrimEnd('/') + '/NextDocument')).Result
+            if ($null -eq $imagem -or $imagem.Length -eq 0) { throw 'O scanner não retornou nenhuma imagem.' }
+            $paginas++
+            [IO.File]::WriteAllBytes((Join-Path $Caminho (('pagina-{0:D6}.jpg' -f $paginas))), $imagem)
+            if ($Fonte -eq 'vidro') { break }
+        }
+        [PSCustomObject]@{ quantidade = $paginas; aviso = $aviso; mime = 'image/jpeg' } | ConvertTo-Json -Compress
+    } finally {
+        try { $null = $cliente.DeleteAsync($trabalho).Wait(3000) } catch { }
+        $cliente.Dispose()
+    }
+}
 function Obter-Fontes($dispositivo) {
     $fontes = @()
     foreach ($item in $dispositivo.Items) {
@@ -71,6 +198,19 @@ try {
     }
     if (-not $Id) { throw 'Selecione um scanner.' }
     $dispositivo = Obter-Dispositivo $manager $Id
+    if ($Acao -eq 'digitalizar') {
+        $nomeScanner = ''
+        foreach ($prop in $dispositivo.Properties) { if ($prop.PropertyID -eq 7) { $nomeScanner = [string]$prop.Value; break } }
+        $endpointEscl = Encontrar-EndpointEscl $nomeScanner
+        if ($endpointEscl) {
+            if (-not $Caminho -or -not $Fonte) { throw 'Selecione uma fonte de digitalização.' }
+            Digitalizar-Escl $endpointEscl $Fonte $Duplex $Caminho
+            exit 0
+        }
+        if ($nomeScanner -match '(?i)M479fdw') {
+            throw 'Não foi possível localizar o endpoint eSCL do HP M479fdw. Verifique a conexão de rede do scanner.'
+        }
+    }
     $fontes = @(Obter-Fontes $dispositivo)
     if ($Acao -eq 'fontes') {
         $dados = @($fontes | ForEach-Object { [PSCustomObject]@{id=$_.id;nome=$_.nome} })
@@ -84,12 +224,25 @@ try {
     if ($escolhida.legado -or ($Duplex -eq 'true' -and $Fonte -eq 'alimentador' -and $null -ne $selecao)) {
         $fonteSolicitada = if ($Fonte -eq 'alimentador') { 1 } else { 2 }
         if ($Fonte -eq 'alimentador' -and $Duplex -eq 'true') {
-            # Este driver HP/eSCL aceita FEEDER | DUPLEX (5); FRONT_FIRST (13) é rejeitado.
-            try { $selecao.Value = 5 } catch { throw 'O driver WIA não confirmou o modo frente e verso.' }
+            # No WIA atual, DUPLEX é uma flag independente (4). FEEDER (1)
+            # é uma flag legada e a combinação 5 é rejeitada pelo HP/eSCL
+            # quando a transferência começa.
+            try { $selecao.Value = 4 } catch { throw 'O driver WIA não confirmou o modo frente e verso.' }
         } else { $selecao.Value = $fonteSolicitada }
-        $configurada = [int]$selecao.Value -band 3
-        if ($configurada -ne $fonteSolicitada) {
+        $configurada = [int]$selecao.Value
+        $origemConfirmada = if ($Fonte -eq 'alimentador' -and $Duplex -eq 'true') {
+            (($configurada -band 4) -eq 4)
+        } else {
+            (($configurada -band 3) -eq $fonteSolicitada)
+        }
+        if (-not $origemConfirmada) {
             throw 'O scanner não confirmou a origem selecionada. Verifique o driver WIA e tente novamente.'
+        }
+        if ($Fonte -eq 'alimentador') {
+            # Zero solicita todas as folhas disponíveis e evita que o driver
+            # encerre o lote após apenas uma página.
+            $paginasWia = Obter-Propriedade $dispositivo.Properties 3096
+            if ($null -ne $paginasWia) { $paginasWia.Value = 0 }
         }
     }
     $item = $null
@@ -130,16 +283,20 @@ try {
         } catch {
             $codigoWia = Obter-CodigoWia $_.Exception
             $mensagemFalha = [string]$_.Exception.Message
-            if ($Fonte -eq 'alimentador' -and $tentativasFalha -lt 3 -and ($mensagemFalha -match '(?i)procedimento remoto|remote procedure|não retornou uma imagem|no image|RPC|parâmetro|parameter')) {
+            if ($Fonte -eq 'alimentador' -and $tentativasFalha -lt 12 -and ($mensagemFalha -match '(?i)procedimento remoto|remote procedure|não retornou uma imagem|no image|RPC|parâmetro|parameter|ocupado|busy')) {
                 $tentativasFalha++
-                Start-Sleep -Milliseconds (400 * $tentativasFalha)
+                Start-Sleep -Milliseconds ([Math]::Min(3000, 700 * $tentativasFalha))
                 try {
                     $dispositivo = Obter-Dispositivo $manager $Id
                     if ($escolhida.item) {
                         $item = $null
                         foreach ($candidato in $dispositivo.Items) { if ([string]$candidato.ItemID -eq $escolhida.item) { $item = $candidato; break } }
                     } else { $item = $dispositivo.Items.Item(1) }
-                    if ($null -ne $selecao -and $Duplex -eq 'true') { $selecao = Obter-Propriedade $dispositivo.Properties 3088; $selecao.Value = 5 }
+                    if ($null -ne $selecao -and $Duplex -eq 'true') { $selecao = Obter-Propriedade $dispositivo.Properties 3088; $selecao.Value = 4 }
+                    if ($Fonte -eq 'alimentador') {
+                        $paginasWia = Obter-Propriedade $dispositivo.Properties 3096
+                        if ($null -ne $paginasWia) { $paginasWia.Value = 0 }
+                    }
                     continue
                 } catch { }
             }
